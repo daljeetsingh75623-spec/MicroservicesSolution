@@ -1,0 +1,104 @@
+version: "3.9"
+
+services:
+  auth-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: auth_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - auth_db_data:/var/lib/postgresql/data
+      - ./sql/auth-init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  inventory-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: inventory_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5434:5432"
+    volumes:
+      - inventory_db_data:/var/lib/postgresql/data
+      - ./sql/inventory-init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  order-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: order_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5435:5432"
+    volumes:
+      - order_db_data:/var/lib/postgresql/data
+      - ./sql/order-init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  auth-service:
+    build: ./AuthService
+    ports:
+      - "5001:8080"
+    environment:
+      ConnectionStrings__AuthDb: "Host=auth-db;Port=5432;Database=auth_db;Username=postgres;Password=postgres"
+      Jwt__Key: "THIS_IS_A_SHARED_DEV_ONLY_SIGNING_KEY_CHANGE_ME_32BYTES+"
+      Jwt__Issuer: "microservices-demo"
+      Jwt__Audience: "microservices-demo-clients"
+    depends_on:
+      auth-db:
+        condition: service_healthy
+
+  inventory-service:
+    build: ./InventoryService
+    ports:
+      - "5002:8080"
+    environment:
+      ConnectionStrings__InventoryDb: "Host=inventory-db;Port=5432;Database=inventory_db;Username=postgres;Password=postgres"
+      Jwt__Key: "THIS_IS_A_SHARED_DEV_ONLY_SIGNING_KEY_CHANGE_ME_32BYTES+"
+      Jwt__Issuer: "microservices-demo"
+      Jwt__Audience: "microservices-demo-clients"
+      Internal__ApiKey: "INTERNAL_SERVICE_KEY_CHANGE_ME"
+    depends_on:
+      inventory-db:
+        condition: service_healthy
+
+  order-service:
+    build: ./OrderService
+    ports:
+      - "5003:8080"
+    environment:
+      ConnectionStrings__OrderDb: "Host=order-db;Port=5432;Database=order_db;Username=postgres;Password=postgres"
+      Jwt__Key: "THIS_IS_A_SHARED_DEV_ONLY_SIGNING_KEY_CHANGE_ME_32BYTES+"
+      Jwt__Issuer: "microservices-demo"
+      Jwt__Audience: "microservices-demo-clients"
+      Internal__ApiKey: "INTERNAL_SERVICE_KEY_CHANGE_ME"
+      Services__InventoryServiceBaseUrl: "http://inventory-service:8080"
+    depends_on:
+      inventory-db:
+        condition: service_healthy
+      order-db:
+        condition: service_healthy
+      inventory-service:
+        condition: service_started
+
+volumes:
+  auth_db_data:
+  inventory_db_data:
+  order_db_data:
